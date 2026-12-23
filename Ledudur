@@ -215,15 +215,16 @@ end)
 
 updateWallToggleVisual()
 
--- LocalScript (Part 3 of 3): Stepped Collision Override & Speed Enforcement
+-- LocalScript (Part 3 of 3): Complex Rig Collision Override & Speed Enforcement
 local overlapParams = OverlapParams.new()
 overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local function isOverlappingWall(character, root)
 	overlapParams.FilterDescendantsInstances = { character }
+	-- Slightly wider box so both thin doors and thicker walls are detected reliably
 	local parts = workspace:GetPartBoundsInBox(
 		root.CFrame,
-		root.Size + Vector3.new(0.6, 0.2, 0.6),
+		root.Size + Vector3.new(1.1, 0.4, 1.1),
 		overlapParams
 	)
 	for _, part in ipairs(parts) do
@@ -234,39 +235,53 @@ local function isOverlappingWall(character, root)
 	return false
 end
 
--- Use Stepped so CanCollide is overridden right BEFORE the physics step
+local function applyCollisionState(character, humanoid, root)
+	-- For complex rigs, keep feet/lower parts above a slightly lower threshold so you stay on floors,
+	-- while disabling collision on root, torso, head, limbs, and extra rig parts.
+	local footCutoffY = root.Position.Y - (humanoid.HipHeight * 0.95)
+
+	for _, desc in ipairs(character:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			if savedPartCollision[desc] == nil then
+				savedPartCollision[desc] = desc.CanCollide
+			end
+
+			if desc == root then
+				desc.CanCollide = false
+			else
+				local isFootOrLower = (desc.Name:lower():find("foot") ~= nil) and (desc.Position.Y <= footCutoffY)
+				desc.CanCollide = isFootOrLower and savedPartCollision[desc] or false
+			end
+		end
+	end
+end
+
+local function restoreCollisionState()
+	for part, originalState in pairs(savedPartCollision) do
+		if part and part.Parent then
+			part.CanCollide = originalState
+		end
+	end
+	table.clear(savedPartCollision)
+end
+
 RunService.Stepped:Connect(function()
 	local character, humanoid, root = getCharacterParts()
 	if not character or not humanoid or not root then return end
 
 	if walkThroughWalls then
-		-- Floor check: only keep feet/lower parts solid if below HipHeight threshold
-		local floorY = root.Position.Y - (humanoid.HipHeight * 0.85)
+		applyCollisionState(character, humanoid, root)
 
-		for _, desc in ipairs(character:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				if savedPartCollision[desc] == nil then
-					savedPartCollision[desc] = desc.CanCollide
-				end
-
-				if desc == root then
-					desc.CanCollide = false
-				else
-					desc.CanCollide = (desc.Position.Y <= floorY) and savedPartCollision[desc] or false
-				end
-			end
+		-- Dampen sudden bounce-back velocity on thick walls without killing intentional movement
+		local vel = root.AssemblyLinearVelocity
+		if math.abs(vel.X) > (targetSpeed * 1.5) or math.abs(vel.Z) > (targetSpeed * 1.5) then
+			root.AssemblyLinearVelocity = Vector3.new(vel.X * 0.5, vel.Y, vel.Z * 0.5)
 		end
 	else
-		-- Restore original collision states when turned off
-		for part, originalState in pairs(savedPartCollision) do
-			if part and part.Parent then
-				part.CanCollide = originalState
-			end
-		end
-		table.clear(savedPartCollision)
+		restoreCollisionState()
 	end
 
-	-- Apply speed (halved while overlapping a wall with toggle ON)
+	-- Halve speed while overlapping a wall/door with the toggle ON
 	local multiplier = 1
 	if walkThroughWalls and isOverlappingWall(character, root) then
 		multiplier = WALL_SPEED_PENALTY
