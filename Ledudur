@@ -12,6 +12,37 @@ local CUSTOM_LABEL_TEXT = "Walk Speed"
 local DEFAULT_SPEED = 16
 local ENFORCE_SPEED_DEFAULT = true
 
+local NOCLIP_LABEL_TEXT = "Walk Through Walls"
+local NOCLIP_DEFAULT = false
+
+local function isFloorOrGround(part, rootY)
+	-- Treat flat/wide or lower surfaces as floors so you stay grounded
+	if part.Position.Y < rootY - 1.5 then
+		return true
+	end
+	if part.Size.Y <= 1.2 and part.Size.X >= 6 and part.Size.Z >= 6 then
+		return true
+	end
+	return false
+end
+
+local function isOverlappingWall(character)
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then return false end
+
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+
+	local parts = workspace:GetPartBoundsInBox(root.CFrame, root.Size + Vector3.new(0.6, 0.5, 0.6), params)
+	for _, part in ipairs(parts) do
+		if part:IsA("BasePart") and part.CanTouch and not isFloorOrGround(part, root.Position.Y) then
+			return true
+		end
+	end
+	return false
+end
+
 local function getHumanoid()
 	local character = player.Character
 	if not character then return nil end
@@ -26,7 +57,7 @@ screenGui.Parent = playerGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.fromOffset(240, 140)
+mainFrame.Size = UDim2.fromOffset(240, 136)
 mainFrame.Position = UDim2.fromOffset(40, 100)
 mainFrame.BackgroundColor3 = Color3.fromRGB(30, 32, 38)
 mainFrame.BorderSizePixel = 0
@@ -78,14 +109,14 @@ chevronCorner.Parent = chevronButton
 -- Body Container (hidden when collapsed)
 local bodyFrame = Instance.new("Frame")
 bodyFrame.Name = "Body"
-bodyFrame.Size = UDim2.new(1, -20, 0, 92)
+bodyFrame.Size = UDim2.new(1, -20, 0, 88)
 bodyFrame.Position = UDim2.fromOffset(10, 40)
 bodyFrame.BackgroundTransparency = 1
 bodyFrame.Parent = mainFrame
 
 local speedLabel = Instance.new("TextLabel")
 speedLabel.Name = "SpeedLabel"
-speedLabel.Size = UDim2.new(0.58, -6, 1, 0)
+speedLabel.Size = UDim2.new(0.58, -6, 0, 36)
 speedLabel.Position = UDim2.fromOffset(0, 0)
 speedLabel.BackgroundTransparency = 1
 speedLabel.Text = CUSTOM_LABEL_TEXT
@@ -112,26 +143,25 @@ local inputCorner = Instance.new("UICorner")
 inputCorner.CornerRadius = UDim.new(0, 6)
 inputCorner.Parent = speedInput
 
--- Noclip Toggle Row
 local noclipLabel = Instance.new("TextLabel")
 noclipLabel.Name = "NoclipLabel"
-noclipLabel.Size = UDim2.new(0.58, -6, 0, 36)
+noclipLabel.Size = UDim2.new(0.65, -6, 0, 36)
 noclipLabel.Position = UDim2.fromOffset(0, 48)
 noclipLabel.BackgroundTransparency = 1
-noclipLabel.Text = "Walk Through Walls"
+noclipLabel.Text = NOCLIP_LABEL_TEXT
 noclipLabel.TextColor3 = Color3.fromRGB(215, 220, 230)
-noclipLabel.TextSize = 13
+noclipLabel.TextSize = 14
 noclipLabel.Font = Enum.Font.GothamMedium
 noclipLabel.TextXAlignment = Enum.TextXAlignment.Left
 noclipLabel.Parent = bodyFrame
 
 local noclipButton = Instance.new("TextButton")
-noclipButton.Name = "NoclipButton"
-noclipButton.Size = UDim2.new(0.42, 0, 0, 30)
-noclipButton.Position = UDim2.new(0.58, 0, 0, 51)
-noclipButton.BackgroundColor3 = Color3.fromRGB(70, 74, 88)
+noclipButton.Name = "NoclipToggle"
+noclipButton.Size = UDim2.new(0.35, 0, 0, 32)
+noclipButton.Position = UDim2.new(0.65, 0, 0, 50)
+noclipButton.BackgroundColor3 = Color3.fromRGB(55, 59, 72)
 noclipButton.Text = "OFF"
-noclipButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+noclipButton.TextColor3 = Color3.fromRGB(235, 238, 245)
 noclipButton.TextSize = 13
 noclipButton.Font = Enum.Font.GothamBold
 noclipButton.Parent = bodyFrame
@@ -143,10 +173,12 @@ noclipCorner.Parent = noclipButton
 -- State
 local targetSpeed = DEFAULT_SPEED
 local enforceSpeed = ENFORCE_SPEED_DEFAULT
+local noclipEnabled = NOCLIP_DEFAULT
 local isCollapsed = false
+local wasNoclipping = false
 
 -- Collapse / Expand Logic
-local EXPANDED_SIZE = UDim2.fromOffset(240, 140)
+local EXPANDED_SIZE = UDim2.fromOffset(240, 136)
 local COLLAPSED_SIZE = UDim2.fromOffset(240, 32)
 
 local function setCollapsed(collapsed)
@@ -158,6 +190,45 @@ end
 
 chevronButton.MouseButton1Click:Connect(function()
 	setCollapsed(not isCollapsed)
+end)
+
+local function setCharacterCollisions(character, noclip)
+	for _, descendant in ipairs(character:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			if noclip then
+				-- Keep legs/feet grounded if near floor, disable collisions on body/torso/head
+				if descendant.Name == "Left Leg" or descendant.Name == "Right Leg" or descendant.Name == "LeftFoot" or descendant.Name == "RightFoot" then
+					descendant.CanCollide = not isFloorOrGround(descendant, character:GetPivot().Position.Y + 2)
+				else
+					descendant.CanCollide = false
+				end
+			else
+				if descendant.Name ~= "HumanoidRootPart" then
+					descendant.CanCollide = true
+				end
+			end
+		end
+	end
+end
+
+local function setNoclip(enabled)
+	noclipEnabled = enabled
+	noclipButton.Text = noclipEnabled and "ON" or "OFF"
+	noclipButton.BackgroundColor3 = noclipEnabled and Color3.fromRGB(46, 125, 90) or Color3.fromRGB(55, 59, 72)
+
+	local character = player.Character
+	local humanoid = getHumanoid()
+	if not noclipEnabled and character then
+		setCharacterCollisions(character, false)
+		wasNoclipping = false
+		if humanoid and enforceSpeed then
+			humanoid.WalkSpeed = targetSpeed
+		end
+	end
+end
+
+noclipButton.MouseButton1Click:Connect(function()
+	setNoclip(not noclipEnabled)
 end)
 
 -- Dragging Logic (supports mouse and touch)
@@ -216,10 +287,24 @@ end)
 
 -- Keep WalkSpeed synced if enabled (helps counter local speed resets)
 RunService.RenderStepped:Connect(function()
-	if not enforceSpeed then return end
+	local character = player.Character
 	local humanoid = getHumanoid()
-	if humanoid and humanoid.WalkSpeed ~= targetSpeed then
-		humanoid.WalkSpeed = targetSpeed
+	if not character or not humanoid then return end
+
+	local activeSpeed = targetSpeed
+	if noclipEnabled then
+		setCharacterCollisions(character, true)
+		local inWall = isOverlappingWall(character)
+		if inWall then
+			activeSpeed = targetSpeed / 2
+		end
+		wasNoclipping = inWall
+	elseif wasNoclipping then
+		wasNoclipping = false
+	end
+
+	if enforceSpeed and humanoid.WalkSpeed ~= activeSpeed then
+		humanoid.WalkSpeed = activeSpeed
 	end
 end)
 
@@ -229,42 +314,7 @@ player.CharacterAdded:Connect(function(character)
 	if humanoid and enforceSpeed then
 		humanoid.WalkSpeed = targetSpeed
 	end
-end)
-
--- Noclip (Walk Through Walls) State & Toggle
-local noclipEnabled = false
-local noclipConnection = nil
-
-local function setCharacterCollisions(character, canCollide)
-	if not character then return end
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.CanCollide = canCollide
-		end
-	end
-end
-
-noclipButton.MouseButton1Click:Connect(function()
-	noclipEnabled = not noclipEnabled
 	if noclipEnabled then
-		noclipButton.Text = "ON"
-		noclipButton.BackgroundColor3 = Color3.fromRGB(60, 165, 95)
-		
-		-- Stepped runs before physics each frame so walls don't push you back
-		noclipConnection = RunService.Stepped:Connect(function()
-			local character = player.Character
-			if character then
-				setCharacterCollisions(character, false)
-			end
-		end)
-	else
-		noclipButton.Text = "OFF"
-		noclipButton.BackgroundColor3 = Color3.fromRGB(70, 74, 88)
-		
-		if noclipConnection then
-			noclipConnection:Disconnect()
-			noclipConnection = nil
-		end
-		setCharacterCollisions(player.Character, true)
+		setCharacterCollisions(character, true)
 	end
 end)
