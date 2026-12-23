@@ -1,0 +1,270 @@
+-- LocalScript: Draggable, Collapsible Speed Control GUI
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Customize your label text and default walk speed here
+local CUSTOM_LABEL_TEXT = "Walk Speed"
+local DEFAULT_SPEED = 16
+local ENFORCE_SPEED_DEFAULT = true
+
+local function getHumanoid()
+	local character = player.Character
+	if not character then return nil end
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
+-- Build UI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "SpeedControlGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.fromOffset(240, 140)
+mainFrame.Position = UDim2.fromOffset(40, 100)
+mainFrame.BackgroundColor3 = Color3.fromRGB(30, 32, 38)
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 8)
+mainCorner.Parent = mainFrame
+
+-- Header Bar (used for dragging and collapsing)
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 32)
+header.BackgroundColor3 = Color3.fromRGB(42, 45, 54)
+header.BorderSizePixel = 0
+header.Parent = mainFrame
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 8)
+headerCorner.Parent = header
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "Title"
+titleLabel.Size = UDim2.new(1, -40, 1, 0)
+titleLabel.Position = UDim2.fromOffset(10, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Movement"
+titleLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
+titleLabel.TextSize = 14
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = header
+
+local chevronButton = Instance.new("TextButton")
+chevronButton.Name = "ChevronButton"
+chevronButton.Size = UDim2.fromOffset(28, 28)
+chevronButton.Position = UDim2.new(1, -30, 0.5, -14)
+chevronButton.BackgroundColor3 = Color3.fromRGB(55, 59, 72)
+chevronButton.Text = "▾" -- Down chevron when expanded
+chevronButton.TextColor3 = Color3.fromRGB(235, 238, 245)
+chevronButton.TextSize = 16
+chevronButton.Font = Enum.Font.GothamBold
+chevronButton.Parent = header
+
+local chevronCorner = Instance.new("UICorner")
+chevronCorner.CornerRadius = UDim.new(0, 6)
+chevronCorner.Parent = chevronButton
+
+-- Body Container (hidden when collapsed)
+local bodyFrame = Instance.new("Frame")
+bodyFrame.Name = "Body"
+bodyFrame.Size = UDim2.new(1, -20, 0, 92)
+bodyFrame.Position = UDim2.fromOffset(10, 40)
+bodyFrame.BackgroundTransparency = 1
+bodyFrame.Parent = mainFrame
+
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Name = "SpeedLabel"
+speedLabel.Size = UDim2.new(0.58, -6, 1, 0)
+speedLabel.Position = UDim2.fromOffset(0, 0)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = CUSTOM_LABEL_TEXT
+speedLabel.TextColor3 = Color3.fromRGB(215, 220, 230)
+speedLabel.TextSize = 14
+speedLabel.Font = Enum.Font.GothamMedium
+speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+speedLabel.Parent = bodyFrame
+
+local speedInput = Instance.new("TextBox")
+speedInput.Name = "SpeedInput"
+speedInput.Size = UDim2.new(0.42, 0, 0, 32)
+speedInput.Position = UDim2.new(0.58, 0, 0.5, -16)
+speedInput.BackgroundColor3 = Color3.fromRGB(20, 22, 27)
+speedInput.Text = tostring(DEFAULT_SPEED)
+speedInput.PlaceholderText = "Speed"
+speedInput.ClearTextOnFocus = false
+speedInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+speedInput.TextSize = 14
+speedInput.Font = Enum.Font.GothamBold
+speedInput.Parent = bodyFrame
+
+local inputCorner = Instance.new("UICorner")
+inputCorner.CornerRadius = UDim.new(0, 6)
+inputCorner.Parent = speedInput
+
+-- Noclip Toggle Row
+local noclipLabel = Instance.new("TextLabel")
+noclipLabel.Name = "NoclipLabel"
+noclipLabel.Size = UDim2.new(0.58, -6, 0, 36)
+noclipLabel.Position = UDim2.fromOffset(0, 48)
+noclipLabel.BackgroundTransparency = 1
+noclipLabel.Text = "Walk Through Walls"
+noclipLabel.TextColor3 = Color3.fromRGB(215, 220, 230)
+noclipLabel.TextSize = 13
+noclipLabel.Font = Enum.Font.GothamMedium
+noclipLabel.TextXAlignment = Enum.TextXAlignment.Left
+noclipLabel.Parent = bodyFrame
+
+local noclipButton = Instance.new("TextButton")
+noclipButton.Name = "NoclipButton"
+noclipButton.Size = UDim2.new(0.42, 0, 0, 30)
+noclipButton.Position = UDim2.new(0.58, 0, 0, 51)
+noclipButton.BackgroundColor3 = Color3.fromRGB(70, 74, 88)
+noclipButton.Text = "OFF"
+noclipButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+noclipButton.TextSize = 13
+noclipButton.Font = Enum.Font.GothamBold
+noclipButton.Parent = bodyFrame
+
+local noclipCorner = Instance.new("UICorner")
+noclipCorner.CornerRadius = UDim.new(0, 6)
+noclipCorner.Parent = noclipButton
+
+-- State
+local targetSpeed = DEFAULT_SPEED
+local enforceSpeed = ENFORCE_SPEED_DEFAULT
+local isCollapsed = false
+
+-- Collapse / Expand Logic
+local EXPANDED_SIZE = UDim2.fromOffset(240, 140)
+local COLLAPSED_SIZE = UDim2.fromOffset(240, 32)
+
+local function setCollapsed(collapsed)
+	isCollapsed = collapsed
+	bodyFrame.Visible = not isCollapsed
+	mainFrame.Size = isCollapsed and COLLAPSED_SIZE or EXPANDED_SIZE
+	chevronButton.Text = isCollapsed and "▸" or "▾"
+end
+
+chevronButton.MouseButton1Click:Connect(function()
+	setCollapsed(not isCollapsed)
+end)
+
+-- Dragging Logic (supports mouse and touch)
+local dragging = false
+local dragStartPos = nil
+local frameStartPos = nil
+
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStartPos = input.Position
+		frameStartPos = mainFrame.Position
+	end
+end)
+
+header.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStartPos
+		mainFrame.Position = UDim2.fromOffset(
+			frameStartPos.X.Offset + delta.X,
+			frameStartPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+-- Number Input Validation & Application
+local function applySpeedInput()
+	local cleaned = string.match(speedInput.Text, "%-?%d+%.?%d*")
+	local numericValue = tonumber(cleaned)
+
+	if numericValue then
+		-- Clamp to a safe non-negative range
+		numericValue = math.clamp(numericValue, 0, 250)
+		targetSpeed = numericValue
+		speedInput.Text = tostring(numericValue)
+
+		local humanoid = getHumanoid()
+		if humanoid then
+			humanoid.WalkSpeed = targetSpeed
+		end
+	else
+		-- Revert invalid text back to current target speed
+		speedInput.Text = tostring(targetSpeed)
+	end
+end
+
+speedInput.FocusLost:Connect(function(enterPressed)
+	applySpeedInput()
+end)
+
+-- Keep WalkSpeed synced if enabled (helps counter local speed resets)
+RunService.RenderStepped:Connect(function()
+	if not enforceSpeed then return end
+	local humanoid = getHumanoid()
+	if humanoid and humanoid.WalkSpeed ~= targetSpeed then
+		humanoid.WalkSpeed = targetSpeed
+	end
+end)
+
+-- Re-apply speed when character respawns
+player.CharacterAdded:Connect(function(character)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if humanoid and enforceSpeed then
+		humanoid.WalkSpeed = targetSpeed
+	end
+end)
+
+-- Noclip (Walk Through Walls) State & Toggle
+local noclipEnabled = false
+local noclipConnection = nil
+
+local function setCharacterCollisions(character, canCollide)
+	if not character then return end
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.CanCollide = canCollide
+		end
+	end
+end
+
+noclipButton.MouseButton1Click:Connect(function()
+	noclipEnabled = not noclipEnabled
+	if noclipEnabled then
+		noclipButton.Text = "ON"
+		noclipButton.BackgroundColor3 = Color3.fromRGB(60, 165, 95)
+		
+		-- Stepped runs before physics each frame so walls don't push you back
+		noclipConnection = RunService.Stepped:Connect(function()
+			local character = player.Character
+			if character then
+				setCharacterCollisions(character, false)
+			end
+		end)
+	else
+		noclipButton.Text = "OFF"
+		noclipButton.BackgroundColor3 = Color3.fromRGB(70, 74, 88)
+		
+		if noclipConnection then
+			noclipConnection:Disconnect()
+			noclipConnection = nil
+		end
+		setCharacterCollisions(player.Character, true)
+	end
+end)
