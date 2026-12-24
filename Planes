@@ -1,0 +1,365 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- State defaults
+local flyEnabled = false
+local flySpeed = 16
+local lockFaceDown = false
+local isCollapsed = false
+
+-- Create ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ControlPanelGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+-- Main draggable frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 230, 0, 175)
+mainFrame.Position = UDim2.new(0, 24, 0.5, -87)
+mainFrame.BackgroundColor3 = Color3.fromRGB(30, 32, 38)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 8)
+mainCorner.Parent = mainFrame
+
+-- Header bar (drag handle + collapse chevron)
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 34)
+header.BackgroundColor3 = Color3.fromRGB(42, 45, 54)
+header.BorderSizePixel = 0
+header.Parent = mainFrame
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 8)
+headerCorner.Parent = header
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -40, 1, 0)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Flight & Lock"
+titleLabel.TextColor3 = Color3.fromRGB(240, 242, 245)
+titleLabel.TextSize = 14
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = header
+
+local chevronBtn = Instance.new("TextButton")
+chevronBtn.Name = "ChevronButton"
+chevronBtn.Size = UDim2.new(0, 30, 0, 30)
+chevronBtn.Position = UDim2.new(1, -32, 0.5, -15)
+chevronBtn.BackgroundTransparency = 1
+chevronBtn.Text = "⌄"
+chevronBtn.TextColor3 = Color3.fromRGB(220, 224, 230)
+chevronBtn.TextSize = 18
+chevronBtn.Font = Enum.Font.GothamBold
+chevronBtn.Parent = header
+
+-- Content container for options
+local contentFrame = Instance.new("Frame")
+contentFrame.Name = "ContentFrame"
+contentFrame.Size = UDim2.new(1, -16, 1, -46)
+contentFrame.Position = UDim2.new(0, 8, 0, 40)
+contentFrame.BackgroundTransparency = 1
+contentFrame.ClipsDescendants = true
+contentFrame.Parent = mainFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 8)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = contentFrame
+
+-- Dragging logic via UserInputService
+local dragging = false
+local dragStart = Vector2.zero
+local startPos = UDim2.zero
+
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = Vector2.new(input.Position.X, input.Position.Y)
+		startPos = mainFrame.Position
+
+		local conn
+		conn = input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+				if conn then
+					conn:Disconnect()
+				end
+			end
+		end)
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+		mainFrame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+-- Collapse / expand toggle
+chevronBtn.MouseButton1Click:Connect(function()
+	isCollapsed = not isCollapsed
+	if isCollapsed then
+		contentFrame.Visible = false
+		mainFrame.Size = UDim2.new(0, 230, 0, 34)
+		chevronBtn.Text = "⌃"
+	else
+		mainFrame.Size = UDim2.new(0, 230, 0, 175)
+		contentFrame.Visible = true
+		chevronBtn.Text = "⌄"
+	end
+end)
+
+local function createToggleRow(labelText, initialValue, layoutOrder, onChanged)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 32)
+	row.BackgroundColor3 = Color3.fromRGB(38, 41, 49)
+	row.BorderSizePixel = 0
+	row.LayoutOrder = layoutOrder
+	row.Parent = contentFrame
+
+	local rowCorner = Instance.new("UICorner")
+	rowCorner.CornerRadius = UDim.new(0, 6)
+	rowCorner.Parent = row
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(0.55, -8, 1, 0)
+	lbl.Position = UDim2.new(0, 10, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextColor3 = Color3.fromRGB(230, 232, 236)
+	lbl.TextSize = 13
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = row
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 68, 0, 24)
+	btn.Position = UDim2.new(1, -76, 0.5, -12)
+	btn.BorderSizePixel = 0
+	btn.TextSize = 12
+	btn.Font = Enum.Font.GothamBold
+	btn.Parent = row
+
+	local btnCorner = Instance.new("UICorner")
+	btnCorner.CornerRadius = UDim.new(0, 5)
+	btnCorner.Parent = btn
+
+	local state = initialValue
+	local function refreshVisual()
+		if state then
+			btn.Text = "true"
+			btn.BackgroundColor3 = Color3.fromRGB(46, 160, 95)
+			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		else
+			btn.Text = "false"
+			btn.BackgroundColor3 = Color3.fromRGB(68, 72, 84)
+			btn.TextColor3 = Color3.fromRGB(210, 214, 220)
+		end
+	end
+
+	refreshVisual()
+
+	btn.MouseButton1Click:Connect(function()
+		state = not state
+		refreshVisual()
+		onChanged(state)
+	end)
+end
+
+-- 1. Fly option (default false)
+createToggleRow("Fly", flyEnabled, 1, function(newVal)
+	flyEnabled = newVal
+end)
+
+-- 2. Fly speed option (number input, default 16)
+local speedRow = Instance.new("Frame")
+speedRow.Size = UDim2.new(1, 0, 0, 32)
+speedRow.BackgroundColor3 = Color3.fromRGB(38, 41, 49)
+speedRow.BorderSizePixel = 0
+speedRow.LayoutOrder = 2
+speedRow.Parent = contentFrame
+
+local speedCorner = Instance.new("UICorner")
+speedCorner.CornerRadius = UDim.new(0, 6)
+speedCorner.Parent = speedRow
+
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Size = UDim2.new(0.55, -8, 1, 0)
+speedLabel.Position = UDim2.new(0, 10, 0, 0)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = "Fly speed"
+speedLabel.TextColor3 = Color3.fromRGB(230, 232, 236)
+speedLabel.TextSize = 13
+speedLabel.Font = Enum.Font.GothamMedium
+speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+speedLabel.Parent = speedRow
+
+local speedBox = Instance.new("TextBox")
+speedBox.Size = UDim2.new(0, 68, 0, 24)
+speedBox.Position = UDim2.new(1, -76, 0.5, -12)
+speedBox.BackgroundColor3 = Color3.fromRGB(24, 26, 31)
+speedBox.BorderSizePixel = 0
+speedBox.Text = tostring(flySpeed)
+speedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+speedBox.TextSize = 12
+speedBox.Font = Enum.Font.GothamBold
+speedBox.ClearTextOnFocus = false
+speedBox.Parent = speedRow
+
+local speedBoxCorner = Instance.new("UICorner")
+speedBoxCorner.CornerRadius = UDim.new(0, 5)
+speedBoxCorner.Parent = speedBox
+
+speedBox.FocusLost:Connect(function()
+	local parsed = tonumber(speedBox.Text)
+	if parsed and parsed >= 0 then
+		flySpeed = parsed
+		speedBox.Text = tostring(flySpeed)
+	else
+		speedBox.Text = tostring(flySpeed)
+	end
+end)
+
+-- 3. Lock option (default false)
+createToggleRow("Lock", lockFaceDown, 3, function(newVal)
+	lockFaceDown = newVal
+end)
+
+local bodyVelocity: BodyVelocity? = nil
+local bodyGyro: BodyGyro? = nil
+
+local function clearMovers()
+	if bodyVelocity then
+		bodyVelocity:Destroy()
+		bodyVelocity = nil
+	end
+	if bodyGyro then
+		bodyGyro:Destroy()
+		bodyGyro = nil
+	end
+end
+
+local function ensureMovers(rootPart: BasePart)
+	if not bodyVelocity or bodyVelocity.Parent ~= rootPart then
+		if bodyVelocity then
+			bodyVelocity:Destroy()
+		end
+		local bv = Instance.new("BodyVelocity")
+		bv.Name = "FlyVelocity"
+		bv.MaxForce = Vector3.new(1, 1, 1) * 1e6
+		bv.Velocity = Vector3.zero
+		bv.Parent = rootPart
+		bodyVelocity = bv
+	end
+
+	if not bodyGyro or bodyGyro.Parent ~= rootPart then
+		if bodyGyro then
+			bodyGyro:Destroy()
+		end
+		local bg = Instance.new("BodyGyro")
+		bg.Name = "OrientationGyro"
+		bg.MaxTorque = Vector3.new(1, 1, 1) * 1e6
+		bg.P = 1e4
+		bg.D = 500
+		bg.Parent = rootPart
+		bodyGyro = bg
+	end
+end
+
+player.CharacterRemoving:Connect(function()
+	clearMovers()
+end)
+
+RunService.RenderStepped:Connect(function()
+	local character = player.Character
+	if not character then
+		clearMovers()
+		return
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not rootPart or humanoid.Health <= 0 then
+		clearMovers()
+		return
+	end
+
+	local camera = workspace.CurrentCamera
+
+	if flyEnabled then
+		humanoid.PlatformStand = true
+		ensureMovers(rootPart)
+
+		local moveDir = humanoid.MoveDirection
+		local velocity = Vector3.zero
+
+		if moveDir.Magnitude > 0 and camera then
+			-- Fly along camera look direction when moving forward/backward, plus horizontal strafe
+			local camLook = camera.CFrame.LookVector
+			local camRight = camera.CFrame.RightVector
+			local forwardComponent = moveDir:Dot(Vector3.new(camLook.X, 0, camLook.Z).Unit)
+			local rightComponent = moveDir:Dot(Vector3.new(camRight.X, 0, camRight.Z).Unit)
+
+			local flightVec = (camLook * forwardComponent) + (camRight * rightComponent)
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				flightVec += Vector3.yAxis
+			elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+				flightVec -= Vector3.yAxis
+			end
+
+			if flightVec.Magnitude > 0 then
+				velocity = flightVec.Unit * flySpeed
+			end
+		elseif UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+			velocity = Vector3.yAxis * flySpeed
+		elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+			velocity = -Vector3.yAxis * flySpeed
+		end
+
+		if bodyVelocity then
+			bodyVelocity.Velocity = velocity
+		end
+	else
+		if humanoid.PlatformStand then
+			humanoid.PlatformStand = false
+		end
+		if bodyVelocity then
+			bodyVelocity:Destroy()
+			bodyVelocity = nil
+		end
+	end
+
+	if lockFaceDown then
+		ensureMovers(rootPart)
+		-- Preserve yaw around Y, set pitch/roll so character faces downward (-Y)
+		local _, yaw, _ = rootPart.CFrame:ToOrientation()
+		local faceDownCFrame = CFrame.fromOrientation(0, yaw, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
+		if bodyGyro then
+			bodyGyro.CFrame = faceDownCFrame
+		end
+	elseif not flyEnabled then
+		if bodyGyro then
+			bodyGyro:Destroy()
+			bodyGyro = nil
+		end
+	end
+end)
